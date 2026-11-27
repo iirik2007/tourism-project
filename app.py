@@ -14,13 +14,6 @@ def get_connection():
         user=os.environ.get("DB_USER", "root"),
         password=os.environ.get("DB_PASSWORD", "")
     )
-```[span_1](start_span)[span_1](end_span)
-
----
-
-### 2. اللي هتكتبه مكانه
-انسخ الكود ده وحطه مكان الأسطر اللي مسحتها:
-```python
 def get_connection():
     if "mysql" in st.secrets:
         cfg = st.secrets["mysql"]
@@ -46,7 +39,7 @@ st.markdown("### Online Booking & Management Portal")
 
 menu = st.sidebar.selectbox("Navigation Menu", ["Client Booking Portal", "Admin Dashboard"])
 
-# ---------------- 1. بوابة حجز العميل (Client Portal) ----------------
+
 if menu == "Client Booking Portal":
     st.header("🌟 Available Trips & Live Vacancies")
     st.markdown("Browse our trips, check remaining available spots, and book instantly!")
