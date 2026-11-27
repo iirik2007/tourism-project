@@ -7,13 +7,7 @@ st.set_page_config(page_title="Tourism Trips & Groups Management", page_icon="�
 # كلمة المرور الخاصة بلوحة التحكم (تقدر تغيرها من هنا)
 ADMIN_PASSWORD = "iirik2007"
 
-def get_connection():
-    return mysql.connector.connect(
-        host=os.environ.get("DB_HOST", "localhost"),
-        database=os.environ.get("DB_NAME", "tourism_db"),
-        user=os.environ.get("DB_USER", "root"),
-        password=os.environ.get("DB_PASSWORD", "")
-    )
+
 def get_connection():
     if "mysql" in st.secrets:
         cfg = st.secrets["mysql"]
