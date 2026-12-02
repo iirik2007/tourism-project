@@ -1,8 +1,9 @@
-import os
 import hashlib
+import os
+import uuid
+import mysql.connector
 import pandas as pd
 import streamlit as st
-import mysql.connector
 
 st.set_page_config(
     page_title="Tourist Trips & Groups Management",
@@ -10,7 +11,21 @@ st.set_page_config(
     layout="wide",
 )
 
+st.markdown(
+    """
+    <style>
+        .stApp {
+            direction: ltr;
+            text-align: left;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "iirik2007")
+UPLOAD_DIR = "trip_images"
+os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
 def hash_password(password: str) -> str:
@@ -18,39 +33,21 @@ def hash_password(password: str) -> str:
 
 
 def get_connection():
-    if "mysql" in st.secrets:
-        cfg = st.secrets["mysql"]
-        return mysql.connector.connect(
-            host=cfg["host"],
-            port=int(cfg["port"]),
-            database=cfg["database"],
-            user=cfg["user"],
-            password=cfg["password"],
-            ssl_disabled=False,
-        )
+    cfg = st.secrets["mysql"]
     return mysql.connector.connect(
-        host=os.environ.get("DB_HOST", "localhost"),
-        port=int(os.environ.get("DB_PORT", 3306)),
-        database=os.environ.get("DB_NAME", "tourism_db"),
-        user=os.environ.get("DB_USER", "root"),
-        password=os.environ.get("DB_PASSWORD", ""),
+        host=cfg["host"],
+        port=int(cfg["port"]),
+        database=cfg["database"],
+        user=cfg["user"],
+        password=cfg["password"],
         ssl_disabled=False,
     )
 
 
-def ensure_schema():
-    conn = None
-    cursor = None
+def init_database():
+    conn = get_connection()
+    cursor = conn.cursor()
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
-
-        # التأكد من وجود عمود image_url في جدول trips
-        cursor.execute("SHOW COLUMNS FROM trips LIKE 'image_url';")
-        if not cursor.fetchone():
-            cursor.execute("ALTER TABLE trips ADD COLUMN image_url TEXT;")
-
-        # التأكد من وجود جدول users لتسجيل الدخول والحسابات
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -60,340 +57,470 @@ def ensure_schema():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
-        conn.commit()
-    except mysql.connector.Error as err:
-        st.warning(f"تعذر التحقق من بنية الجداول تلقائياً: {err}")
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
-
-
-def register_user(name: str, phone: str, password: str) -> tuple[bool, str]:
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT id FROM users WHERE phone = %s;", (phone.strip(),))
-        if cursor.fetchone():
-            return False, "رقم الهاتف مسجّل مسبقاً."
-
-        cursor.execute(
-            "INSERT INTO users (name, phone, password) VALUES (%s, %s, %s);",
-            (name.strip(), phone.strip(), hash_password(password)),
-        )
-        conn.commit()
-        return True, "تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن."
-    except mysql.connector.Error as err:
-        return False, f"حدث خطأ أثناء إنشاء الحساب: {err}"
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
-
-
-def login_user(phone: str, password: str) -> dict | None:
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute(
-            "SELECT id, name, phone, password FROM users WHERE phone = %s;",
-            (phone.strip(),),
-        )
-        user = cursor.fetchone()
-        if not user:
-            return None
-
-        hashed = hash_password(password)
-        # دعم الحسابات المشفرة بـ SHA-256 أو النص المباشر إن وُجدت قديماً
-        if user["password"] == hashed or user["password"] == password:
-            return {"id": user["id"], "name": user["name"], "phone": user["phone"]}
-        return None
-    except mysql.connector.Error as err:
-        st.error(f"خطأ أثناء تسجيل الدخول: {err}")
-        return None
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
-
-
-def fetch_trips() -> pd.DataFrame:
-    conn = None
-    try:
-        conn = get_connection()
-        query = "SELECT * FROM trips;"
-        return pd.read_sql(query, conn)
-    except Exception as err:
-        st.error(f"تعذر جلب الرحلات: {err}")
-        return pd.DataFrame()
-    finally:
-        if conn:
-            conn.close()
-
-
-def add_trip(title: str, destination: str, price: float, seats: int, image_url: str) -> bool:
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            INSERT INTO trips (title, destination, price, seats, image_url)
-            VALUES (%s, %s, %s, %s, %s);
-            """,
-            (title, destination, price, seats, image_url.strip() or None),
-        )
-        conn.commit()
-        return True
-    except mysql.connector.Error as err:
-        st.error(f"خطأ أثناء إضافة الرحلة: {err}")
-        return False
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
-
-
-def update_trip_image(trip_id, image_url: str) -> bool:
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE trips SET image_url = %s WHERE id = %s;",
-            (image_url.strip() or None, trip_id),
-        )
-        conn.commit()
-        return True
-    except mysql.connector.Error as err:
-        st.error(f"خطأ أثناء تحديث صورة الرحلة: {err}")
-        return False
-    finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
-
-
-def create_booking(trip_id, user_id: int, seats_booked: int) -> tuple[bool, str]:
-    conn = None
-    cursor = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor(dictionary=True)
-
-        cursor.execute("SELECT seats FROM trips WHERE id = %s;", (trip_id,))
-        trip = cursor.fetchone()
-        if not trip:
-            return False, "الرحلة غير موجودة."
-
-        available_seats = int(trip.get("seats", 0))
-        if seats_booked <= 0 or seats_booked > available_seats:
-            return False, f"عدد المقاعد المتاحة حالياً هو {available_seats} فقط."
-
-        # إنشاء جدول bookings إذا لم يكن موجوداً
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS bookings (
+            CREATE TABLE IF NOT EXISTS trips (
                 id INT AUTO_INCREMENT PRIMARY KEY,
-                trip_id INT NOT NULL,
-                user_id INT NOT NULL,
-                seats_booked INT NOT NULL,
+                title VARCHAR(150) NOT NULL,
+                destination VARCHAR(150) NOT NULL,
+                trip_date DATE NOT NULL,
+                price DECIMAL(10, 2) NOT NULL,
+                available_seats INT NOT NULL DEFAULT 20,
+                image_url TEXT,
+                description TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS bookings (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                trip_id INT NOT NULL,
+                seats_booked INT NOT NULL DEFAULT 1,
+                total_price DECIMAL(10, 2) NOT NULL,
+                status VARCHAR(30) DEFAULT 'Confirmed',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE CASCADE
+            );
+        """)
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
 
+
+def save_uploaded_image(uploaded_file, fallback_path: str = "") -> str:
+    if uploaded_file is None:
+        return fallback_path
+    ext = os.path.splitext(uploaded_file.name)[1].lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        ext = ".jpg"
+    filename = f"{uuid.uuid4().hex}{ext}"
+    full_path = os.path.join(UPLOAD_DIR, filename)
+    with open(full_path, "wb") as f:
+        f.write(uploaded_file.getbuffer())
+    return full_path
+
+
+def render_trip_image(image_url: str | None):
+    if image_url and isinstance(image_url, str):
+        clean_url = image_url.strip()
+        if clean_url.startswith(("http://", "https://")):
+            st.image(clean_url, use_container_width=True)
+            return
+        if os.path.exists(clean_url):
+            st.image(clean_url, use_container_width=True)
+            return
+    st.info("No image added for this trip.")
+
+
+def register_user(name: str, phone: str, password: str) -> tuple[bool, str]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT id FROM users WHERE phone = %s", (phone.strip(),))
+        if cursor.fetchone():
+            return False, "This phone number is already registered."
+
+        hashed = hash_password(password)
         cursor.execute(
-            "INSERT INTO bookings (trip_id, user_id, seats_booked) VALUES (%s, %s, %s);",
-            (trip_id, user_id, seats_booked),
-        )
-        cursor.execute(
-            "UPDATE trips SET seats = seats - %s WHERE id = %s;",
-            (seats_booked, trip_id),
+            "INSERT INTO users (name, phone, password) VALUES (%s, %s, %s)",
+            (name.strip(), phone.strip(), hashed),
         )
         conn.commit()
-        return True, "تم تأكيد الحجز بنجاح!"
+        user_id = cursor.lastrowid
+        return True, (user_id, name.strip(), phone.strip())
     except mysql.connector.Error as err:
-        if conn:
-            conn.rollback()
-        return False, f"تعذر إتمام الحجز: {err}"
+        return False, f"Error while creating account: {err}"
     finally:
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
+        cursor.close()
+        conn.close()
 
 
-# تهيئة حالة الجلسة
+def login_user(phone: str, password: str):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        hashed = hash_password(password)
+        cursor.execute(
+            "SELECT id, name, phone FROM users WHERE phone = %s AND password = %s",
+            (phone.strip(), hashed),
+        )
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_trips() -> list[dict]:
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM trips ORDER BY trip_date ASC, id DESC")
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def add_trip(title, destination, trip_date, price, available_seats, image_url, description):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO trips (title, destination, trip_date, price, available_seats, image_url, description)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (title, destination, trip_date, price, available_seats, image_url, description),
+        )
+        conn.commit()
+        return True, None
+    except mysql.connector.Error as err:
+        return False, str(err)
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def update_trip(trip_id, title, destination, trip_date, price, available_seats, image_url, description):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            UPDATE trips
+            SET title = %s, destination = %s, trip_date = %s, price = %s,
+                available_seats = %s, image_url = %s, description = %s
+            WHERE id = %s
+            """,
+            (title, destination, trip_date, price, available_seats, image_url, description, trip_id),
+        )
+        conn.commit()
+        return True, None
+    except mysql.connector.Error as err:
+        return False, str(err)
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def delete_trip(trip_id: int):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM trips WHERE id = %s", (trip_id,))
+        conn.commit()
+        return True, None
+    except mysql.connector.Error as err:
+        return False, str(err)
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def create_booking(user_id: int, trip: dict, seats_booked: int):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT available_seats, price FROM trips WHERE id = %s", (trip["id"],))
+        row = cursor.fetchone()
+        if not row:
+            return False, "Trip not found."
+        current_seats, unit_price = int(row[0]), float(row[1])
+        if seats_booked > current_seats:
+            return False, f"Only {current_seats} seat(s) available."
+
+        total_price = seats_booked * unit_price
+        cursor.execute(
+            """
+            INSERT INTO bookings (user_id, trip_id, seats_booked, total_price, status)
+            VALUES (%s, %s, %s, %s, 'Confirmed')
+            """,
+            (user_id, trip["id"], seats_booked, total_price),
+        )
+        cursor.execute(
+            "UPDATE trips SET available_seats = available_seats - %s WHERE id = %s",
+            (seats_booked, trip["id"]),
+        )
+        conn.commit()
+        return True, f"Booking confirmed! Total: ${total_price:.2f}"
+    except mysql.connector.Error as err:
+        conn.rollback()
+        return False, f"Booking failed: {err}"
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_bookings_df() -> pd.DataFrame:
+    conn = get_connection()
+    try:
+        query = """
+            SELECT
+                b.id AS booking_id,
+                u.name AS traveler_name,
+                u.phone AS traveler_phone,
+                t.title AS trip_title,
+                t.destination,
+                b.seats_booked,
+                b.total_price,
+                b.status,
+                b.created_at
+            FROM bookings b
+            JOIN users u ON b.user_id = u.id
+            JOIN trips t ON b.trip_id = t.id
+            ORDER BY b.created_at DESC
+        """
+        return pd.read_sql(query, conn)
+    finally:
+        conn.close()
+
+
+# Session state setup
 if "user" not in st.session_state:
     st.session_state.user = None
-if "is_admin" not in st.session_state:
-    st.session_state.is_admin = False
+if "admin_authenticated" not in st.session_state:
+    st.session_state.admin_authenticated = False
 
-ensure_schema()
+try:
+    init_database()
+except Exception as e:
+    st.error(f"Database connection error: {e}")
+    st.stop()
 
-st.title("✈️ Tourist Trips & Groups Management")
-
-# الشريط الجانبي للحسابات والتنقل
+# Sidebar: Account & Navigation
 with st.sidebar:
-    st.header("الحساب والتنقل")
+    st.title("✈️ Tourism System")
 
     if st.session_state.user:
-        st.success(f"مرحباً: {st.session_state.user['name']} ({st.session_state.user['phone']})")
-        if st.button("تسجيل الخروج"):
+        u = st.session_state.user
+        st.success(f"Signed in as: **{u['name']}**")
+        st.caption(f"Phone: {u['phone']}")
+        if st.button("Sign Out", use_container_width=True):
             st.session_state.user = None
             st.rerun()
     else:
-        auth_mode = st.radio("اختر:", ["تسجيل الدخول", "إنشاء حساب جديد"])
-        if auth_mode == "تسجيل الدخول":
+        auth_tab = st.radio("Account", ["Sign In", "Create Account"], horizontal=True)
+        if auth_tab == "Sign In":
             with st.form("login_form"):
-                phone_in = st.text_input("رقم الهاتف")
-                pass_in = st.text_input("كلمة المرور", type="password")
-                submitted = st.form_submit_button("دخول")
+                login_phone = st.text_input("Phone Number")
+                login_pass = st.text_input("Password", type="password")
+                submitted = st.form_submit_button("Sign In", use_container_width=True)
                 if submitted:
-                    if not phone_in.strip() or not pass_in:
-                        st.error("أدخل رقم الهاتف وكلمة المرور.")
+                    if not login_phone or not login_pass:
+                        st.warning("Please enter both phone number and password.")
                     else:
-                        user_data = login_user(phone_in, pass_in)
-                        if user_data:
-                            st.session_state.user = user_data
-                            st.success("تم تسجيل الدخول بنجاح.")
+                        user_row = login_user(login_phone, login_pass)
+                        if user_row:
+                            st.session_state.user = user_row
+                            st.success("Welcome back!")
                             st.rerun()
                         else:
-                            st.error("رقم الهاتف أو كلمة المرور غير صحيحة.")
+                            st.error("Invalid phone number or password.")
         else:
             with st.form("register_form"):
-                name_reg = st.text_input("الاسم الكامل")
-                phone_reg = st.text_input("رقم الهاتف")
-                pass_reg = st.text_input("كلمة المرور", type="password")
-                submitted_reg = st.form_submit_button("إنشاء حساب")
-                if submitted_reg:
-                    if not name_reg.strip() or not phone_reg.strip() or not pass_reg:
-                        st.error("يرجى ملء جميع الحقول.")
+                reg_name = st.text_input("Full Name")
+                reg_phone = st.text_input("Phone Number")
+                reg_pass = st.text_input("Password", type="password")
+                submitted = st.form_submit_button("Create Account", use_container_width=True)
+                if submitted:
+                    if not reg_name or not reg_phone or not reg_pass:
+                        st.warning("Please fill in all fields.")
                     else:
-                        ok, msg = register_user(name_reg, phone_reg, pass_reg)
+                        ok, result = register_user(reg_name, reg_phone, reg_pass)
                         if ok:
-                            st.success(msg)
+                            uid, uname, uphone = result
+                            st.session_state.user = {"id": uid, "name": uname, "phone": uphone}
+                            st.success("Account created successfully!")
+                            st.rerun()
                         else:
-                            st.error(msg)
+                            st.error(result)
 
     st.divider()
-    page = st.radio("الصفحات", ["الرحلات والحجز", "لوحة التحكم (أدمن)"])
+    page = st.radio("Pages", ["Trips & Booking", "Admin Panel"])
 
-# الصفحة الرئيسية: عرض الرحلات بالصور والحجز
-if page == "الرحلات والحجز":
-    st.subheader("الرحلات المتاحة")
-    df_trips = fetch_trips()
+# Main Pages
+if page == "Trips & Booking":
+    st.title("🌍 Available Tourist Trips")
+    st.caption("Browse upcoming group trips, view photos, and book your seats.")
 
-    if df_trips.empty:
-        st.info("لا توجد رحلات متاحة حالياً.")
+    trips = get_trips()
+    if not trips:
+        st.info("No trips available right now. Add trips from the Admin Panel.")
     else:
-        for _, row in df_trips.iterrows():
-            col_img, col_info = st.columns([1, 2])
+        for trip in trips:
+            with st.container(border=True):
+                col_img, col_info = st.columns([1.2, 2])
+                with col_img:
+                    render_trip_image(trip.get("image_url"))
+                with col_info:
+                    st.subheader(trip["title"])
+                    st.write(f"**Destination:** {trip['destination']}")
+                    st.write(f"**Date:** {trip['trip_date']}  |  **Price:** ${float(trip['price']):.2f} / seat")
+                    st.write(f"**Available Seats:** {trip['available_seats']}")
+                    if trip.get("description"):
+                        st.write(trip["description"])
 
-            with col_img:
-                img_url = row.get("image_url")
-                if pd.notna(img_url) and str(img_url).strip():
-                    try:
-                        st.image(str(img_url).strip(), use_container_width=True)
-                    except Exception:
-                        st.caption("تعذر تحميل الصورة من الرابط.")
-                else:
-                    st.caption("لا توجد صورة مضافة لهذه الرحلة.")
-
-            with col_info:
-                title = row.get("title") or row.get("name") or f"رحلة #{row.get('id')}"
-                destination = row.get("destination", "غير محدد")
-                price = row.get("price", "غير محدد")
-                seats = int(row.get("seats", 0)) if pd.notna(row.get("seats")) else 0
-
-                st.markdown(f"### {title}")
-                st.write(f"**الوجهة:** {destination} | **السعر:** {price} | **المقاعد المتاحة:** {seats}")
-
-                if st.session_state.user:
-                    if seats > 0:
-                        with st.form(f"book_form_{row.get('id')}"):
-                            qty = st.number_input(
-                                "عدد المقاعد المطلوبة",
-                                min_value=1,
-                                max_value=seats,
-                                value=1,
-                                step=1,
-                            )
-                            book_btn = st.form_submit_button("احجز الآن")
-                            if book_btn:
-                                ok, msg = create_booking(
-                                    row.get("id"), st.session_state.user["id"], int(qty)
-                                )
-                                if ok:
-                                    st.success(msg)
-                                    st.rerun()
-                                else:
-                                    st.error(msg)
+                    if int(trip["available_seats"]) <= 0:
+                        st.warning("Sold out")
+                    elif not st.session_state.user:
+                        st.info("Please sign in or create an account from the sidebar to book this trip.")
                     else:
-                        st.warning("اكتملت مقاعد هذه الرحلة.")
-                else:
-                    st.info("سجّل الدخول برقم الهاتف وكلمة المرور من القائمة الجانبية لإتمام الحجز.")
+                        max_seats = int(trip["available_seats"])
+                        seats_to_book = st.number_input(
+                            "Seats to book",
+                            min_value=1,
+                            max_value=max_seats,
+                            value=1,
+                            step=1,
+                            key=f"seats_{trip['id']}",
+                        )
+                        if st.button("Book Trip", key=f"book_btn_{trip['id']}"):
+                            ok, msg = create_booking(st.session_state.user["id"], trip, int(seats_to_book))
+                            if ok:
+                                st.success(msg)
+                                st.rerun()
+                            else:
+                                st.error(msg)
 
-            st.divider()
+elif page == "Admin Panel":
+    st.title("🛠️ Admin Panel")
 
-# صفحة الأدمن: إضافة رحلة بصورة وتحديث صور الرحلات
-elif page == "لوحة التحكم (أدمن)":
-    st.subheader("لوحة تحكم الأدمن")
-
-    if not st.session_state.is_admin:
-        admin_pass = st.text_input("أدخل كلمة مرور الأدمن", type="password")
-        if st.button("تأكيد دخول الأدمن"):
-            if admin_pass == ADMIN_PASSWORD:
-                st.session_state.is_admin = True
-                st.rerun()
-            else:
-                st.error("كلمة مرور الأدمن غير صحيحة.")
-    else:
-        if st.button("خروج من وضع الأدمن"):
-            st.session_state.is_admin = False
-            st.rerun()
-
-        st.markdown("#### إضافة رحلة جديدة")
-        with st.form("add_trip_form"):
-            t_title = st.text_input("اسم الرحلة")
-            t_dest = st.text_input("الوجهة")
-            t_price = st.number_input("السعر", min_value=0.0, step=50.0)
-            t_seats = st.number_input("عدد المقاعد", min_value=1, value=20, step=1)
-            t_img = st.text_input("رابط صورة الرحلة (Image URL - اختياري)")
-            add_btn = st.form_submit_button("إضافة الرحلة")
-            if add_btn:
-                if not t_title.strip() or not t_dest.strip():
-                    st.error("يرجى إدخال اسم الرحلة والوجهة.")
-                else:
-                    if add_trip(t_title.strip(), t_dest.strip(), float(t_price), int(t_seats), t_img):
-                        st.success("تمت إضافة الرحلة بنجاح.")
-                        st.rerun()
-
-        st.divider()
-        st.markdown("#### تحديث صورة رحلة حالية")
-        df_trips = fetch_trips()
-        if not df_trips.empty and "id" in df_trips.columns:
-            trip_options = {
-                f"{r.get('id')} - {r.get('title', 'رحلة')}": r.get("id")
-                for _, r in df_trips.iterrows()
-            }
-            selected_label = st.selectbox("اختر الرحلة", list(trip_options.keys()))
-            selected_id = trip_options[selected_label]
-            current_row = df_trips[df_trips["id"] == selected_id].iloc[0]
-            current_url = "" if pd.isna(current_row.get("image_url")) else str(current_row.get("image_url"))
-
-            new_url = st.text_input("رابط الصورة الجديد", value=current_url)
-            if st.button("حفظ رابط الصورة"):
-                if update_trip_image(selected_id, new_url):
-                    st.success("تم تحديث رابط الصورة بنجاح.")
+    if not st.session_state.admin_authenticated:
+        with st.form("admin_login_form"):
+            admin_pass_input = st.text_input("Admin Password", type="password")
+            if st.form_submit_button("Unlock Admin Panel"):
+                if admin_pass_input == ADMIN_PASSWORD:
+                    st.session_state.admin_authenticated = True
                     st.rerun()
+                else:
+                    st.error("Incorrect admin password.")
+        st.stop()
+
+    if st.button("Lock Admin Panel"):
+        st.session_state.admin_authenticated = False
+        st.rerun()
+
+    tab_add, tab_manage, tab_bookings = st.tabs(["Add New Trip", "Manage Trips", "Bookings"])
+
+    with tab_add:
+        st.subheader("Add a New Trip")
+        with st.form("add_trip_form", clear_on_submit=True):
+            title = st.text_input("Trip Title")
+            destination = st.text_input("Destination")
+            trip_date = st.date_input("Trip Date")
+            price = st.number_input("Price per Seat ($)", min_value=0.0, value=100.0, step=10.0)
+            available_seats = st.number_input("Available Seats", min_value=1, value=20, step=1)
+            uploaded_img = st.file_uploader(
+                "Upload Trip Image (from your files)",
+                type=["png", "jpg", "jpeg", "webp"],
+            )
+            image_url_input = st.text_input("Or Paste Image URL (optional)")
+            description = st.text_area("Trip Description")
+
+            submitted = st.form_submit_button("Add Trip", use_container_width=True)
+            if submitted:
+                if not title or not destination:
+                    st.warning("Trip title and destination are required.")
+                else:
+                    final_image = save_uploaded_image(uploaded_img, image_url_input.strip())
+                    ok, err = add_trip(
+                        title.strip(),
+                        destination.strip(),
+                        trip_date,
+                        float(price),
+                        int(available_seats),
+                        final_image,
+                        description.strip(),
+                    )
+                    if ok:
+                        st.success("Trip added successfully!")
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to add trip: {err}")
+
+    with tab_manage:
+        st.subheader("Edit or Delete Existing Trips")
+        trips = get_trips()
+        if not trips:
+            st.info("No trips found.")
+        else:
+            trip_options = {f"#{t['id']} — {t['title']} ({t['destination']})": t for t in trips}
+            selected_label = st.selectbox("Select a Trip", list(trip_options.keys()))
+            selected_trip = trip_options[selected_label]
+
+            render_trip_image(selected_trip.get("image_url"))
+
+            with st.form(f"edit_trip_form_{selected_trip['id']}"):
+                e_title = st.text_input("Trip Title", value=selected_trip["title"])
+                e_dest = st.text_input("Destination", value=selected_trip["destination"])
+                e_date = st.date_input("Trip Date", value=selected_trip["trip_date"])
+                e_price = st.number_input(
+                    "Price per Seat ($)",
+                    min_value=0.0,
+                    value=float(selected_trip["price"]),
+                    step=10.0,
+                )
+                e_seats = st.number_input(
+                    "Available Seats",
+                    min_value=0,
+                    value=int(selected_trip["available_seats"]),
+                    step=1,
+                )
+                e_uploaded_img = st.file_uploader(
+                    "Replace Image from Files (optional)",
+                    type=["png", "jpg", "jpeg", "webp"],
+                    key=f"up_edit_{selected_trip['id']}",
+                )
+                e_img_url = st.text_input(
+                    "Image URL or Path",
+                    value=selected_trip.get("image_url") or "",
+                )
+                e_desc = st.text_area(
+                    "Trip Description",
+                    value=selected_trip.get("description") or "",
+                )
+
+                col_save, col_del = st.columns(2)
+                with col_save:
+                    save_clicked = st.form_submit_button("Save Changes", use_container_width=True)
+                with col_del:
+                    delete_clicked = st.form_submit_button("Delete Trip", use_container_width=True)
+
+                if save_clicked:
+                    final_img = save_uploaded_image(e_uploaded_img, e_img_url.strip())
+                    ok, err = update_trip(
+                        selected_trip["id"],
+                        e_title.strip(),
+                        e_dest.strip(),
+                        e_date,
+                        float(e_price),
+                        int(e_seats),
+                        final_img,
+                        e_desc.strip(),
+                    )
+                    if ok:
+                        st.success("Trip updated successfully!")
+                        st.rerun()
+                    else:
+                        st.error(f"Update failed: {err}")
+
+                if delete_clicked:
+                    ok, err = delete_trip(selected_trip["id"])
+                    if ok:
+                        st.success("Trip deleted.")
+                        st.rerun()
+                    else:
+                        st.error(f"Delete failed: {err}")
+
+    with tab_bookings:
+        st.subheader("All Bookings")
+        try:
+            df_bookings = get_bookings_df()
+            if df_bookings.empty:
+                st.info("No bookings yet.")
+            else:
+                st.dataframe(df_bookings, use_container_width=True)
+        except Exception as e:
+            st.error(f"Could not load bookings: {e}")
