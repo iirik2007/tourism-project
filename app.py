@@ -10,7 +10,7 @@ st.set_page_config(
     layout="wide",
 )
 
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "11rk2007")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "iirik2007")
 
 
 def hash_password(password: str) -> str:
