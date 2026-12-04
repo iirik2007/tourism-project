@@ -90,6 +90,8 @@ def init_database():
 
 
 def save_uploaded_image(uploaded_file, fallback_path: str = "") -> str:
+    # Uploaded files live on temporary disk and disappear when the app restarts.
+    # Prefer pasting permanent image links (one per line).
     if uploaded_file is None:
         return fallback_path
     ext = os.path.splitext(uploaded_file.name)[1].lower()
@@ -99,19 +101,34 @@ def save_uploaded_image(uploaded_file, fallback_path: str = "") -> str:
     full_path = os.path.join(UPLOAD_DIR, filename)
     with open(full_path, "wb") as f:
         f.write(uploaded_file.getbuffer())
-    return full_path
+    return (fallback_path.strip() + "\n" + full_path).strip()
+
+
+def parse_images(image_field) -> list[str]:
+    """image_url can hold several links, one per line (or separated by commas/spaces)."""
+    if not image_field or not isinstance(image_field, str):
+        return []
+    parts = image_field.replace(",", "\n").split()
+    result = []
+    for p in parts:
+        p = p.strip()
+        if p.startswith(("http://", "https://")) or os.path.exists(p):
+            result.append(p)
+    return result
 
 
 def render_trip_image(image_url: str | None):
-    if image_url and isinstance(image_url, str):
-        clean_url = image_url.strip()
-        if clean_url.startswith(("http://", "https://")):
-            st.image(clean_url, use_container_width=True)
-            return
-        if os.path.exists(clean_url):
-            st.image(clean_url, use_container_width=True)
-            return
-    st.info("No image added for this trip.")
+    images = parse_images(image_url)
+    if not images:
+        st.info("No image added for this trip.")
+        return
+    st.image(images[0], use_container_width=True)
+    rest = images[1:]
+    if rest:
+        cols = st.columns(min(len(rest), 3))
+        for i, img in enumerate(rest):
+            with cols[i % len(cols)]:
+                st.image(img, use_container_width=True)
 
 
 def register_user(name: str, phone: str, password: str) -> tuple[bool, str]:
@@ -416,7 +433,7 @@ elif page == "Admin Panel":
                 "Upload Trip Image (from your files)",
                 type=["png", "jpg", "jpeg", "webp"],
             )
-            image_url_input = st.text_input("Or Paste Image URL (optional)")
+            image_url_input = st.text_area("Image URLs (optional, one link per line)")
             description = st.text_area("Trip Description")
 
             submitted = st.form_submit_button("Add Trip", use_container_width=True)
@@ -473,8 +490,8 @@ elif page == "Admin Panel":
                     type=["png", "jpg", "jpeg", "webp"],
                     key=f"up_edit_{selected_trip['id']}",
                 )
-                e_img_url = st.text_input(
-                    "Image URL or Path",
+                e_img_url = st.text_area(
+                    "Image URLs (one link per line)",
                     value=selected_trip.get("image_url") or "",
                 )
                 e_desc = st.text_area(
