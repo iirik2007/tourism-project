@@ -1,9 +1,12 @@
 import hashlib
+import io
 import os
 import uuid
+
 import mysql.connector
 import pandas as pd
 import streamlit as st
+from PIL import Image, ImageDraw, ImageFont
 
 st.set_page_config(
     page_title="Tourist Trips & Groups Management",
@@ -30,6 +33,100 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 def hash_password(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+NAVY = (16, 33, 65)
+GOLD = (198, 160, 62)
+CREAM = (250, 247, 240)
+GREY = (108, 117, 133)
+INK = (24, 30, 44)
+
+
+def _font(size: int, bold: bool = False):
+    names = ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"] if bold else ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
+    dirs = [
+        "/usr/share/fonts/truetype/dejavu/",
+        "/usr/share/fonts/dejavu/",
+        "/usr/share/fonts/truetype/liberation/",
+        "/usr/share/fonts/truetype/liberation2/",
+        "/usr/share/fonts/",
+    ]
+    for d in dirs:
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.exists(p):
+                try:
+                    return ImageFont.truetype(p, size)
+                except Exception:
+                    pass
+    for n in names:
+        try:
+            return ImageFont.truetype(n, size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
+
+
+def _fit(d, text, font, max_w):
+    if d.textlength(text, font=font) <= max_w:
+        return text
+    while text and d.textlength(text + "…", font=font) > max_w:
+        text = text[:-1]
+    return text + "…"
+
+
+def build_ticket_image(t: dict) -> bytes:
+    """t keys: name, destination, trip_title, trip_date, seats, total_price, booking_id, status"""
+    W, H = 1000, 480
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+
+    # card
+    d.rounded_rectangle([(16, 16), (W - 16, H - 16)], radius=30, fill=CREAM, outline=NAVY, width=3)
+    # header band (rounded top, square bottom)
+    d.rounded_rectangle([(16, 16), (W - 16, 118)], radius=30, fill=NAVY)
+    d.rectangle([(16, 88), (W - 16, 118)], fill=NAVY)
+
+    d.text((52, 40), "TOURISM TRIPS", font=_font(34, True), fill=GOLD)
+    d.text((52, 84), "OFFICIAL E-TICKET", font=_font(15), fill=(226, 232, 240))
+    right = "CONFIRMED" if str(t.get("status", "Confirmed")).lower().startswith("conf") else str(t.get("status", ""))
+    f = _font(16, True)
+    tw = d.textlength(right, font=f)
+    d.rounded_rectangle([(W - 52 - tw - 30, 50), (W - 52, 84)], radius=17, fill=GOLD)
+    d.text((W - 52 - tw - 15, 57), right, font=f, fill=NAVY)
+
+    # perforation
+    px = 690
+    for y in range(140, H - 30, 18):
+        d.line([(px, y), (px, y + 9)], fill=(200, 195, 185), width=3)
+    for cy in (16, H - 16):
+        d.ellipse([(px - 16, cy - 16), (px + 16, cy + 16)], fill="white", outline=NAVY, width=3)
+
+    # left block
+    lx, rx = 52, 380
+    d.text((lx, 148), "TRAVELER", font=_font(13, True), fill=GREY)
+    d.text((lx, 170), _fit(d, str(t.get("name", "")), _font(32, True), px - lx - 40), font=_font(32, True), fill=INK)
+
+    d.text((lx, 252), "DESTINATION", font=_font(13, True), fill=GREY)
+    d.text((lx, 274), _fit(d, str(t.get("destination", "")), _font(26, True), rx - lx - 24), font=_font(26, True), fill=NAVY)
+    d.text((rx, 252), "DATE", font=_font(13, True), fill=GREY)
+    d.text((rx, 274), str(t.get("trip_date", "")), font=_font(24, True), fill=INK)
+
+    d.text((lx, 348), "SEATS", font=_font(13, True), fill=GREY)
+    d.text((lx, 370), str(t.get("seats", 1)), font=_font(22, True), fill=INK)
+    d.text((rx, 356), _fit(d, str(t.get("trip_title", "")), _font(17), px - rx - 30), font=_font(17), fill=GREY)
+
+    # right block
+    d.text((730, 150), "TOTAL PAID", font=_font(13, True), fill=GREY)
+    d.text((730, 172), f"${float(t.get('total_price', 0)):,.2f}", font=_font(36, True), fill=NAVY)
+    d.text((730, 250), "BOOKING NO.", font=_font(13, True), fill=GREY)
+    d.text((730, 272), f"#{t.get('booking_id', '')}", font=_font(26, True), fill=INK)
+    d.text((730, 340), "PRESENT THIS TICKET", font=_font(13), fill=GREY)
+    d.text((730, 360), "AT BOARDING", font=_font(13), fill=GREY)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 def get_connection():
@@ -236,17 +333,17 @@ def delete_trip(trip_id: int):
         conn.close()
 
 
-def create_booking(user_id: int, trip: dict, seats_booked: int):
+def create_booking(user: dict, trip: dict, seats_booked: int):
     conn = get_connection()
     cursor = conn.cursor()
     try:
         cursor.execute("SELECT available_seats, price FROM trips WHERE id = %s", (trip["id"],))
         row = cursor.fetchone()
         if not row:
-            return False, "Trip not found."
+            return False, "Trip not found.", None
         current_seats, unit_price = int(row[0]), float(row[1])
         if seats_booked > current_seats:
-            return False, f"Only {current_seats} seat(s) available."
+            return False, f"Only {current_seats} seat(s) available.", None
 
         total_price = seats_booked * unit_price
         cursor.execute(
@@ -254,17 +351,29 @@ def create_booking(user_id: int, trip: dict, seats_booked: int):
             INSERT INTO bookings (user_id, trip_id, seats_booked, total_price, status)
             VALUES (%s, %s, %s, %s, 'Confirmed')
             """,
-            (user_id, trip["id"], seats_booked, total_price),
+            (user["id"], trip["id"], seats_booked, total_price),
         )
+        booking_id = cursor.lastrowid
         cursor.execute(
             "UPDATE trips SET available_seats = available_seats - %s WHERE id = %s",
             (seats_booked, trip["id"]),
         )
         conn.commit()
-        return True, f"Booking confirmed! Total: ${total_price:.2f}"
+
+        ticket = {
+            "name": user.get("name", ""),
+            "destination": trip["destination"],
+            "trip_title": trip["title"],
+            "trip_date": str(trip["trip_date"]),
+            "seats": seats_booked,
+            "total_price": total_price,
+            "booking_id": booking_id,
+            "status": "Confirmed",
+        }
+        return True, f"Booking confirmed! Total: ${total_price:.2f}", ticket
     except mysql.connector.Error as err:
         conn.rollback()
-        return False, f"Booking failed: {err}"
+        return False, f"Booking failed: {err}", None
     finally:
         cursor.close()
         conn.close()
@@ -362,6 +471,26 @@ if page == "Trips & Booking":
     st.title("🌍 Available Tourist Trips")
     st.caption("Browse upcoming group trips, view photos, and book your seats.")
 
+    if st.session_state.get("last_ticket"):
+        ticket = st.session_state["last_ticket"]
+        st.success("Your booking is confirmed. Here is your ticket.")
+        ticket_png = build_ticket_image(ticket)
+        col_ticket, col_side = st.columns([3, 1])
+        with col_ticket:
+            st.image(ticket_png, use_container_width=True)
+        with col_side:
+            st.download_button(
+                "⬇️ Download ticket",
+                data=ticket_png,
+                file_name=f"ticket_{ticket['booking_id']}.png",
+                mime="image/png",
+                use_container_width=True,
+            )
+            if st.button("Close ticket", use_container_width=True):
+                st.session_state.pop("last_ticket", None)
+                st.rerun()
+        st.divider()
+
     trips = get_trips()
     if not trips:
         st.info("No trips available right now. Add trips from the Admin Panel.")
@@ -394,9 +523,11 @@ if page == "Trips & Booking":
                             key=f"seats_{trip['id']}",
                         )
                         if st.button("Book Trip", key=f"book_btn_{trip['id']}"):
-                            ok, msg = create_booking(st.session_state.user["id"], trip, int(seats_to_book))
+                            ok, msg, ticket = create_booking(
+                                st.session_state.user, trip, int(seats_to_book)
+                            )
                             if ok:
-                                st.success(msg)
+                                st.session_state["last_ticket"] = ticket
                                 st.rerun()
                             else:
                                 st.error(msg)
