@@ -107,7 +107,7 @@ st.markdown(
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "11452007")
 UPLOAD_DIR = "trip_images"
-LOGIN_BG_PATH = "login_bg.jpg"
+LOGIN_BG_PATH = "login_bg.jpg.jpe"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
@@ -115,7 +115,9 @@ def get_base64_image(image_path: str) -> str | None:
     candidates = [
         image_path,
         os.path.join(os.path.dirname(__file__), image_path) if "__file__" in globals() else image_path,
-        "assets/login_bg.jpg",
+        os.path.join("assets", os.path.basename(image_path)),
+        "login_bg.jpg.jpeg",
+        "login_bg.jpg",
     ]
     for path in candidates:
         if path and os.path.exists(path):
@@ -127,7 +129,92 @@ def get_base64_image(image_path: str) -> str | None:
 def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
     b64 = get_base64_image(image_path)
     if not b64:
+        st.markdown(
+            """
+            <style>
+                .stApp,
+                [data-testid="stAppViewContainer"],
+                [data-testid="stAppViewContainer"] > .main,
+                .block-container {
+                    background-color: transparent !important;
+                }
+                [data-testid="stAppViewContainer"] {
+                    background:
+                        radial-gradient(circle at 75% 22%, rgba(255, 166, 54, 0.34), transparent 45%),
+                        radial-gradient(circle at 20% 80%, rgba(18, 92, 112, 0.42), transparent 50%),
+                        linear-gradient(155deg, #091326 0%, #102141 48%, #281b29 100%) !important;
+                    background-attachment: fixed !important;
+                    perspective: 1400px;
+                    overflow-x: hidden;
+                }
+                [data-testid="stHeader"] {
+                    background: transparent !important;
+                }
+                @media (min-width: 992px) {
+                    [data-testid="stAppViewContainer"]::before {
+                        content: "";
+                        position: fixed;
+                        inset: -12% -12%;
+                        pointer-events: none;
+                        z-index: 0;
+                        background:
+                            repeating-linear-gradient(
+                                90deg,
+                                transparent 0,
+                                transparent 94px,
+                                rgba(246, 213, 122, 0.08) 95px,
+                                rgba(246, 213, 122, 0.08) 97px
+                            ),
+                            conic-gradient(
+                                from 210deg at 50% 18%,
+                                transparent 0deg,
+                                rgba(255, 179, 71, 0.14) 24deg,
+                                transparent 52deg
+                            );
+                        transform: rotateX(58deg) translateY(18%);
+                        transform-origin: center bottom;
+                        animation: runwayDrift3d 12s ease-in-out infinite alternate;
+                    }
+                    @keyframes runwayDrift3d {
+                        0% { transform: rotateX(58deg) translateY(18%) translateZ(-40px); }
+                        100% { transform: rotateX(62deg) translateY(12%) translateZ(20px); }
+                    }
+                }
+                section[data-testid="stSidebar"] > div {
+                    background: rgba(16, 33, 65, 0.88) !important;
+                    backdrop-filter: blur(12px);
+                    border-right: 1px solid rgba(198, 160, 62, 0.35);
+                }
+                section[data-testid="stSidebar"] * {
+                    color: #f8fafc !important;
+                }
+                div[data-testid="stForm"] {
+                    background: rgba(16, 33, 65, 0.82) !important;
+                    backdrop-filter: blur(14px);
+                    border: 1px solid rgba(198, 160, 62, 0.55) !important;
+                    border-radius: 20px !important;
+                    padding: 22px !important;
+                    box-shadow: 0 28px 60px rgba(0, 0, 0, 0.45);
+                }
+                .login-hero-card {
+                    background: rgba(16, 33, 65, 0.76);
+                    border: 1px solid rgba(198, 160, 62, 0.5);
+                    border-radius: 22px;
+                    padding: 28px;
+                    color: #ffffff;
+                    backdrop-filter: blur(12px);
+                    margin-bottom: 20px;
+                    box-shadow: 0 24px 52px rgba(0, 0, 0, 0.38);
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         return False
+
+    ext = os.path.splitext(image_path)[1].lower()
+    mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+
     st.markdown(
         f"""
         <style>
@@ -139,8 +226,8 @@ def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
             }}
             [data-testid="stAppViewContainer"] {{
                 background-image:
-                    linear-gradient(rgba(10, 18, 34, 0.48), rgba(10, 18, 34, 0.65)),
-                    url("data:image/jpeg;base64,{b64}") !important;
+                    linear-gradient(rgba(10, 18, 34, 0.48), rgba(10, 18, 34, 0.68)),
+                    url("data:{mime};base64,{b64}") !important;
                 background-size: cover !important;
                 background-position: center !important;
                 background-attachment: fixed !important;
@@ -154,13 +241,11 @@ def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
             section[data-testid="stSidebar"] > div {{
                 background: rgba(16, 33, 65, 0.88) !important;
                 backdrop-filter: blur(12px);
-                border-right: 1px solid rgba(198, 160, 62, 0.3);
+                border-right: 1px solid rgba(198, 160, 62, 0.35);
             }}
             section[data-testid="stSidebar"] * {{
                 color: #f8fafc !important;
             }}
-            
-            /* Glassmorphism 3D Login Box */
             div[data-testid="stForm"] {{
                 background: rgba(16, 33, 65, 0.78) !important;
                 backdrop-filter: blur(14px);
@@ -175,7 +260,6 @@ def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
                 transform: translateZ(50px) rotateX(1deg);
                 box-shadow: 0 40px 80px rgba(0, 0, 0, 0.55), 0 0 15px rgba(198, 160, 62, 0.4);
             }}
-            
             .login-hero-card {{
                 background: rgba(16, 33, 65, 0.75);
                 border: 1px solid rgba(198, 160, 62, 0.5);
@@ -184,13 +268,27 @@ def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
                 color: #ffffff;
                 backdrop-filter: blur(12px);
                 margin-bottom: 24px;
-                box-shadow: 0 25px 55px rgba(0,0,0,0.4);
+                box-shadow: 0 25px 55px rgba(0, 0, 0, 0.4);
                 transform: translateZ(25px);
                 transition: transform 0.4s ease;
             }}
-            .login-hero-card:hover {
-                transform: translateZ(40px) translateY(-3px);
-            }
+            @media (min-width: 992px) {{
+                .login-hero-card:hover {{
+                    transform: translateZ(40px) translateY(-3px) rotateX(2deg);
+                }}
+                [data-testid="stAppViewContainer"]::after {{
+                    content: "";
+                    position: fixed;
+                    inset: 0;
+                    pointer-events: none;
+                    background: radial-gradient(circle at 50% 45%, rgba(246, 213, 122, 0.08), transparent 60%);
+                    animation: bgPulse3d 7s ease-in-out infinite alternate;
+                }}
+                @keyframes bgPulse3d {{
+                    0% {{ transform: scale(1) translateZ(0px); }}
+                    100% {{ transform: scale(1.04) translateZ(30px); }}
+                }}
+            }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -614,8 +712,6 @@ with st.sidebar:
             st.session_state.user = None
             st.rerun()
     else:
-        if not bg_loaded:
-            st.warning("Upload `login_bg.jpg` next to `app.py` on GitHub to show the background.")
         auth_tab = st.radio("Account", ["Sign In", "Create Account"], horizontal=True)
         if auth_tab == "Sign In":
             with st.form("login_form"):
@@ -656,7 +752,7 @@ with st.sidebar:
     page = st.radio("Pages", ["Trips & Booking", "My Bookings", "Admin Panel"])
 
 if page == "Trips & Booking":
-    if not st.session_state.user and bg_loaded:
+    if not st.session_state.user:
         st.markdown(
             """
             <div class="login-hero-card">
