@@ -15,6 +15,7 @@ st.set_page_config(
     layout="wide",
 )
 
+# 3D Page Styling & Interactivity
 st.markdown(
     """
     <style>
@@ -23,7 +24,9 @@ st.markdown(
             text-align: left;
         }
 
+        /* 3D Parallax & Interactive Stage */
         @media (min-width: 992px) {
+            /* Hero 3D Stage */
             .hero-3d-stage {
                 perspective: 1200px;
                 background: linear-gradient(135deg, #102141 0%, #1d3f73 55%, #125c70 100%);
@@ -33,13 +36,13 @@ st.markdown(
                 margin-bottom: 20px;
                 box-shadow: 0 24px 50px rgba(16, 33, 65, 0.28);
                 transform-style: preserve-3d;
-                transition: transform 0.35s ease, box-shadow 0.35s ease;
+                transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.4s ease;
                 position: relative;
                 overflow: hidden;
             }
             .hero-3d-stage:hover {
-                transform: rotateX(3deg) rotateY(-4deg) translateY(-4px);
-                box-shadow: 0 32px 64px rgba(16, 33, 65, 0.38);
+                transform: rotateX(4deg) rotateY(-3deg) translateY(-5px);
+                box-shadow: 0 32px 64px rgba(16, 33, 65, 0.42);
             }
             .hero-3d-badge {
                 display: inline-block;
@@ -52,18 +55,21 @@ st.markdown(
                 font-weight: 700;
                 letter-spacing: 0.04em;
                 margin-bottom: 10px;
+                transform: translateZ(15px);
             }
             .hero-3d-title {
                 color: #ffffff;
                 font-size: 2rem;
                 font-weight: 800;
                 margin: 0 0 6px 0;
-                transform: translateZ(24px);
+                transform: translateZ(30px);
+                text-shadow: 0 4px 12px rgba(0,0,0,0.4);
             }
             .hero-3d-sub {
                 color: #dbeafe;
                 font-size: 1.02rem;
                 margin: 0;
+                transform: translateZ(20px);
             }
             .hero-3d-cube {
                 position: absolute;
@@ -74,23 +80,24 @@ st.markdown(
                 margin-top: -42px;
                 border-radius: 18px;
                 background: linear-gradient(145deg, rgba(198, 160, 62, 0.9), rgba(255, 255, 255, 0.18));
-                transform: rotateX(24deg) rotateY(-28deg);
-                box-shadow: -12px 14px 28px rgba(0, 0, 0, 0.32);
+                transform: rotateX(24deg) rotateY(-28deg) translateZ(40px);
+                box-shadow: -12px 14px 28px rgba(0, 0, 0, 0.35);
                 animation: float3d 5s ease-in-out infinite;
             }
             @keyframes float3d {
-                0%, 100% { transform: translateY(0px) rotateX(24deg) rotateY(-28deg); }
-                50% { transform: translateY(-10px) rotateX(32deg) rotateY(-14deg); }
+                0%, 100% { transform: translateY(0px) rotateX(24deg) rotateY(-28deg) translateZ(40px); }
+                50% { transform: translateY(-10px) rotateX(32deg) rotateY(-14deg) translateZ(40px); }
             }
 
+            /* Trips Cards 3D Tilt */
             div[data-testid="stVerticalBlockBorderWrapper"] {
                 perspective: 1100px;
-                transition: transform 0.28s ease, box-shadow 0.28s ease;
+                transition: transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.35s ease;
                 border-radius: 18px !important;
             }
             div[data-testid="stVerticalBlockBorderWrapper"]:hover {
-                transform: translateY(-6px) rotateX(2deg) rotateY(-2deg);
-                box-shadow: 0 20px 38px rgba(16, 33, 65, 0.14);
+                transform: translateY(-8px) rotateX(2.5deg) rotateY(-1.5deg);
+                box-shadow: 0 24px 44px rgba(16, 33, 65, 0.18);
             }
         }
     </style>
@@ -100,7 +107,7 @@ st.markdown(
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "11452007")
 UPLOAD_DIR = "trip_images"
-LOGIN_BG_PATH = "login_bg.jpg.jpe"
+LOGIN_BG_PATH = "login_bg.jpg"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
@@ -108,7 +115,7 @@ def get_base64_image(image_path: str) -> str | None:
     candidates = [
         image_path,
         os.path.join(os.path.dirname(__file__), image_path) if "__file__" in globals() else image_path,
-        os.path.join("assets", os.path.basename(image_path)),
+        "assets/login_bg.jpg",
     ]
     for path in candidates:
         if path and os.path.exists(path):
@@ -132,39 +139,58 @@ def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
             }}
             [data-testid="stAppViewContainer"] {{
                 background-image:
-                    linear-gradient(rgba(10, 18, 34, 0.52), rgba(10, 18, 34, 0.72)),
+                    linear-gradient(rgba(10, 18, 34, 0.48), rgba(10, 18, 34, 0.65)),
                     url("data:image/jpeg;base64,{b64}") !important;
                 background-size: cover !important;
                 background-position: center !important;
                 background-attachment: fixed !important;
                 background-repeat: no-repeat !important;
+                perspective: 1500px;
+                transform-style: preserve-3d;
             }}
             [data-testid="stHeader"] {{
                 background: transparent !important;
             }}
             section[data-testid="stSidebar"] > div {{
                 background: rgba(16, 33, 65, 0.88) !important;
-                backdrop-filter: blur(8px);
+                backdrop-filter: blur(12px);
+                border-right: 1px solid rgba(198, 160, 62, 0.3);
             }}
             section[data-testid="stSidebar"] * {{
                 color: #f8fafc !important;
             }}
+            
+            /* Glassmorphism 3D Login Box */
             div[data-testid="stForm"] {{
-                background: rgba(16, 33, 65, 0.84) !important;
-                backdrop-filter: blur(10px);
+                background: rgba(16, 33, 65, 0.78) !important;
+                backdrop-filter: blur(14px);
                 border: 1px solid rgba(198, 160, 62, 0.55) !important;
-                border-radius: 16px !important;
-                padding: 18px !important;
+                border-radius: 20px !important;
+                padding: 24px !important;
+                box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(198, 160, 62, 0.25);
+                transform: translateZ(35px);
+                transition: transform 0.4s ease, box-shadow 0.4s ease;
             }}
+            div[data-testid="stForm"]:hover {{
+                transform: translateZ(50px) rotateX(1deg);
+                box-shadow: 0 40px 80px rgba(0, 0, 0, 0.55), 0 0 15px rgba(198, 160, 62, 0.4);
+            }}
+            
             .login-hero-card {{
-                background: rgba(16, 33, 65, 0.72);
+                background: rgba(16, 33, 65, 0.75);
                 border: 1px solid rgba(198, 160, 62, 0.5);
-                border-radius: 20px;
-                padding: 28px;
+                border-radius: 22px;
+                padding: 32px;
                 color: #ffffff;
-                backdrop-filter: blur(8px);
-                margin-bottom: 18px;
+                backdrop-filter: blur(12px);
+                margin-bottom: 24px;
+                box-shadow: 0 25px 55px rgba(0,0,0,0.4);
+                transform: translateZ(25px);
+                transition: transform 0.4s ease;
             }}
+            .login-hero-card:hover {
+                transform: translateZ(40px) translateY(-3px);
+            }
         </style>
         """,
         unsafe_allow_html=True,
@@ -635,8 +661,8 @@ if page == "Trips & Booking":
             """
             <div class="login-hero-card">
                 <div class="hero-3d-badge">WELCOME ABOARD</div>
-                <h1 style="margin:0 0 8px 0;">✈️ Tourist Trips & Groups Management</h1>
-                <p style="margin:0;color:#e2e8f0;">
+                <h1 style="margin:0 0 8px 0; font-size: 2.2rem; text-shadow: 0 4px 10px rgba(0,0,0,0.5);">✈️ Tourist Trips & Groups Management</h1>
+                <p style="margin:0;color:#e2e8f0; font-size: 1.1rem;">
                     Sign in or create an account from the sidebar to book upcoming group trips and download your e-ticket.
                 </p>
             </div>
