@@ -23,7 +23,6 @@ st.markdown(
             text-align: left;
         }
 
-        /* 3D effects enabled on desktop viewports only */
         @media (min-width: 992px) {
             .hero-3d-stage {
                 perspective: 1200px;
@@ -106,46 +105,71 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
 def get_base64_image(image_path: str) -> str | None:
-    if not os.path.exists(image_path):
-        return None
-    with open(image_path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
+    candidates = [
+        image_path,
+        os.path.join(os.path.dirname(__file__), image_path) if "__file__" in globals() else image_path,
+        os.path.join("assets", os.path.basename(image_path)),
+    ]
+    for path in candidates:
+        if path and os.path.exists(path):
+            with open(path, "rb") as f:
+                return base64.b64encode(f.read()).decode("utf-8")
+    return None
 
 
-def apply_login_background(image_path: str = LOGIN_BG_PATH):
+def apply_login_background(image_path: str = LOGIN_BG_PATH) -> bool:
     b64 = get_base64_image(image_path)
     if not b64:
-        return
+        return False
     st.markdown(
         f"""
         <style>
-            .stApp {{
+            .stApp,
+            [data-testid="stAppViewContainer"],
+            [data-testid="stAppViewContainer"] > .main,
+            .block-container {{
+                background-color: transparent !important;
+            }}
+            [data-testid="stAppViewContainer"] {{
                 background-image:
-                    linear-gradient(rgba(10, 18, 34, 0.62), rgba(10, 18, 34, 0.72)),
-                    url("data:image/jpeg;base64,{b64}");
-                background-size: cover;
-                background-position: center;
-                background-attachment: fixed;
-                background-repeat: no-repeat;
+                    linear-gradient(rgba(10, 18, 34, 0.52), rgba(10, 18, 34, 0.72)),
+                    url("data:image/jpeg;base64,{b64}") !important;
+                background-size: cover !important;
+                background-position: center !important;
+                background-attachment: fixed !important;
+                background-repeat: no-repeat !important;
+            }}
+            [data-testid="stHeader"] {{
+                background: transparent !important;
             }}
             section[data-testid="stSidebar"] > div {{
-                background: rgba(16, 33, 65, 0.88);
+                background: rgba(16, 33, 65, 0.88) !important;
                 backdrop-filter: blur(8px);
             }}
             section[data-testid="stSidebar"] * {{
                 color: #f8fafc !important;
             }}
             div[data-testid="stForm"] {{
-                background: rgba(16, 33, 65, 0.78);
+                background: rgba(16, 33, 65, 0.84) !important;
                 backdrop-filter: blur(10px);
-                border: 1px solid rgba(198, 160, 62, 0.45);
-                border-radius: 16px;
-                padding: 16px;
+                border: 1px solid rgba(198, 160, 62, 0.55) !important;
+                border-radius: 16px !important;
+                padding: 18px !important;
+            }}
+            .login-hero-card {{
+                background: rgba(16, 33, 65, 0.72);
+                border: 1px solid rgba(198, 160, 62, 0.5);
+                border-radius: 20px;
+                padding: 28px;
+                color: #ffffff;
+                backdrop-filter: blur(8px);
+                margin-bottom: 18px;
             }}
         </style>
         """,
         unsafe_allow_html=True,
     )
+    return True
 
 
 def hash_password(password: str) -> str:
@@ -192,7 +216,6 @@ def _fit(d, text, font, max_w):
 
 
 def build_ticket_image(t: dict) -> bytes:
-    """t keys: name, destination, trip_title, trip_date, seats, total_price, booking_id, status"""
     W, H = 1000, 480
     img = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(img)
@@ -550,6 +573,10 @@ except Exception as e:
     st.error(f"Database connection error: {e}")
     st.stop()
 
+bg_loaded = False
+if not st.session_state.user:
+    bg_loaded = apply_login_background(LOGIN_BG_PATH)
+
 with st.sidebar:
     st.title("✈️ Tourism System")
 
@@ -561,7 +588,8 @@ with st.sidebar:
             st.session_state.user = None
             st.rerun()
     else:
-        apply_login_background(LOGIN_BG_PATH)
+        if not bg_loaded:
+            st.warning("Upload `login_bg.jpg` next to `app.py` on GitHub to show the background.")
         auth_tab = st.radio("Account", ["Sign In", "Create Account"], horizontal=True)
         if auth_tab == "Sign In":
             with st.form("login_form"):
@@ -602,17 +630,31 @@ with st.sidebar:
     page = st.radio("Pages", ["Trips & Booking", "My Bookings", "Admin Panel"])
 
 if page == "Trips & Booking":
-    st.markdown(
-        """
-        <div class="hero-3d-stage">
-            <div class="hero-3d-badge">AIVEN MYSQL • SHA-256 • E-TICKETS</div>
-            <div class="hero-3d-title">🌍 Available Tourist Trips</div>
-            <p class="hero-3d-sub">Browse upcoming group trips, view photos, and book your seats in real time.</p>
-            <div class="hero-3d-cube"></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    if not st.session_state.user and bg_loaded:
+        st.markdown(
+            """
+            <div class="login-hero-card">
+                <div class="hero-3d-badge">WELCOME ABOARD</div>
+                <h1 style="margin:0 0 8px 0;">✈️ Tourist Trips & Groups Management</h1>
+                <p style="margin:0;color:#e2e8f0;">
+                    Sign in or create an account from the sidebar to book upcoming group trips and download your e-ticket.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            """
+            <div class="hero-3d-stage">
+                <div class="hero-3d-badge">AIVEN MYSQL • SHA-256 • E-TICKETS</div>
+                <div class="hero-3d-title">🌍 Available Tourist Trips</div>
+                <p class="hero-3d-sub">Browse upcoming group trips, view photos, and book your seats in real time.</p>
+                <div class="hero-3d-cube"></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     if st.session_state.get("last_ticket"):
         ticket = st.session_state["last_ticket"]
