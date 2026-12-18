@@ -107,7 +107,7 @@ st.markdown(
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "11452007")
 UPLOAD_DIR = "trip_images"
-LOGIN_BG_PATH = "login_bg.jpg.jpe"
+LOGIN_BG_PATH = "login_bg.jpg"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
