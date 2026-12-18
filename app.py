@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import os
@@ -21,14 +22,130 @@ st.markdown(
             direction: ltr;
             text-align: left;
         }
+
+        /* 3D effects enabled on desktop viewports only */
+        @media (min-width: 992px) {
+            .hero-3d-stage {
+                perspective: 1200px;
+                background: linear-gradient(135deg, #102141 0%, #1d3f73 55%, #125c70 100%);
+                border: 1px solid rgba(198, 160, 62, 0.45);
+                border-radius: 22px;
+                padding: 26px 32px;
+                margin-bottom: 20px;
+                box-shadow: 0 24px 50px rgba(16, 33, 65, 0.28);
+                transform-style: preserve-3d;
+                transition: transform 0.35s ease, box-shadow 0.35s ease;
+                position: relative;
+                overflow: hidden;
+            }
+            .hero-3d-stage:hover {
+                transform: rotateX(3deg) rotateY(-4deg) translateY(-4px);
+                box-shadow: 0 32px 64px rgba(16, 33, 65, 0.38);
+            }
+            .hero-3d-badge {
+                display: inline-block;
+                background: rgba(198, 160, 62, 0.2);
+                color: #f6d57a;
+                border: 1px solid rgba(198, 160, 62, 0.55);
+                border-radius: 999px;
+                padding: 4px 14px;
+                font-size: 0.85rem;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+                margin-bottom: 10px;
+            }
+            .hero-3d-title {
+                color: #ffffff;
+                font-size: 2rem;
+                font-weight: 800;
+                margin: 0 0 6px 0;
+                transform: translateZ(24px);
+            }
+            .hero-3d-sub {
+                color: #dbeafe;
+                font-size: 1.02rem;
+                margin: 0;
+            }
+            .hero-3d-cube {
+                position: absolute;
+                right: 36px;
+                top: 50%;
+                width: 84px;
+                height: 84px;
+                margin-top: -42px;
+                border-radius: 18px;
+                background: linear-gradient(145deg, rgba(198, 160, 62, 0.9), rgba(255, 255, 255, 0.18));
+                transform: rotateX(24deg) rotateY(-28deg);
+                box-shadow: -12px 14px 28px rgba(0, 0, 0, 0.32);
+                animation: float3d 5s ease-in-out infinite;
+            }
+            @keyframes float3d {
+                0%, 100% { transform: translateY(0px) rotateX(24deg) rotateY(-28deg); }
+                50% { transform: translateY(-10px) rotateX(32deg) rotateY(-14deg); }
+            }
+
+            div[data-testid="stVerticalBlockBorderWrapper"] {
+                perspective: 1100px;
+                transition: transform 0.28s ease, box-shadow 0.28s ease;
+                border-radius: 18px !important;
+            }
+            div[data-testid="stVerticalBlockBorderWrapper"]:hover {
+                transform: translateY(-6px) rotateX(2deg) rotateY(-2deg);
+                box-shadow: 0 20px 38px rgba(16, 33, 65, 0.14);
+            }
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "iirik2007")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "11452007")
 UPLOAD_DIR = "trip_images"
+LOGIN_BG_PATH = "login_bg.jpg"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+
+def get_base64_image(image_path: str) -> str | None:
+    if not os.path.exists(image_path):
+        return None
+    with open(image_path, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
+
+
+def apply_login_background(image_path: str = LOGIN_BG_PATH):
+    b64 = get_base64_image(image_path)
+    if not b64:
+        return
+    st.markdown(
+        f"""
+        <style>
+            .stApp {{
+                background-image:
+                    linear-gradient(rgba(10, 18, 34, 0.62), rgba(10, 18, 34, 0.72)),
+                    url("data:image/jpeg;base64,{b64}");
+                background-size: cover;
+                background-position: center;
+                background-attachment: fixed;
+                background-repeat: no-repeat;
+            }}
+            section[data-testid="stSidebar"] > div {{
+                background: rgba(16, 33, 65, 0.88);
+                backdrop-filter: blur(8px);
+            }}
+            section[data-testid="stSidebar"] * {{
+                color: #f8fafc !important;
+            }}
+            div[data-testid="stForm"] {{
+                background: rgba(16, 33, 65, 0.78);
+                backdrop-filter: blur(10px);
+                border: 1px solid rgba(198, 160, 62, 0.45);
+                border-radius: 16px;
+                padding: 16px;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def hash_password(password: str) -> str:
@@ -46,7 +163,6 @@ def _font(size: int, bold: bool = False):
     names = ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"] if bold else ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
     dirs = [
         "/usr/share/fonts/truetype/dejavu/",
-        "/usr/share/fonts/dejavu/",
         "/usr/share/fonts/truetype/liberation/",
         "/usr/share/fonts/truetype/liberation2/",
         "/usr/share/fonts/",
@@ -81,9 +197,7 @@ def build_ticket_image(t: dict) -> bytes:
     img = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(img)
 
-    # card
     d.rounded_rectangle([(16, 16), (W - 16, H - 16)], radius=30, fill=CREAM, outline=NAVY, width=3)
-    # header band (rounded top, square bottom)
     d.rounded_rectangle([(16, 16), (W - 16, 118)], radius=30, fill=NAVY)
     d.rectangle([(16, 88), (W - 16, 118)], fill=NAVY)
 
@@ -95,14 +209,12 @@ def build_ticket_image(t: dict) -> bytes:
     d.rounded_rectangle([(W - 52 - tw - 30, 50), (W - 52, 84)], radius=17, fill=GOLD)
     d.text((W - 52 - tw - 15, 57), right, font=f, fill=NAVY)
 
-    # perforation
     px = 690
     for y in range(140, H - 30, 18):
         d.line([(px, y), (px, y + 9)], fill=(200, 195, 185), width=3)
     for cy in (16, H - 16):
         d.ellipse([(px - 16, cy - 16), (px + 16, cy + 16)], fill="white", outline=NAVY, width=3)
 
-    # left block
     lx, rx = 52, 380
     d.text((lx, 148), "TRAVELER", font=_font(13, True), fill=GREY)
     d.text((lx, 170), _fit(d, str(t.get("name", "")), _font(32, True), px - lx - 40), font=_font(32, True), fill=INK)
@@ -116,7 +228,6 @@ def build_ticket_image(t: dict) -> bytes:
     d.text((lx, 370), str(t.get("seats", 1)), font=_font(22, True), fill=INK)
     d.text((rx, 356), _fit(d, str(t.get("trip_title", "")), _font(17), px - rx - 30), font=_font(17), fill=GREY)
 
-    # right block
     d.text((730, 150), "TOTAL PAID", font=_font(13, True), fill=GREY)
     d.text((730, 172), f"${float(t.get('total_price', 0)):,.2f}", font=_font(36, True), fill=NAVY)
     d.text((730, 250), "BOOKING NO.", font=_font(13, True), fill=GREY)
@@ -187,8 +298,6 @@ def init_database():
 
 
 def save_uploaded_image(uploaded_file, fallback_path: str = "") -> str:
-    # Uploaded files live on temporary disk and disappear when the app restarts.
-    # Prefer pasting permanent image links (one per line).
     if uploaded_file is None:
         return fallback_path
     ext = os.path.splitext(uploaded_file.name)[1].lower()
@@ -202,7 +311,6 @@ def save_uploaded_image(uploaded_file, fallback_path: str = "") -> str:
 
 
 def parse_images(image_field) -> list[str]:
-    """image_url can hold several links, one per line (or separated by commas/spaces)."""
     if not image_field or not isinstance(image_field, str):
         return []
     parts = image_field.replace(",", "\n").split()
@@ -228,7 +336,7 @@ def render_trip_image(image_url: str | None):
                 st.image(img, use_container_width=True)
 
 
-def register_user(name: str, phone: str, password: str) -> tuple[bool, str]:
+def register_user(name: str, phone: str, password: str):
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -379,6 +487,34 @@ def create_booking(user: dict, trip: dict, seats_booked: int):
         conn.close()
 
 
+def get_user_bookings(user_id: int) -> list[dict]:
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT
+                b.id AS booking_id,
+                b.seats_booked,
+                b.total_price,
+                b.status,
+                b.created_at,
+                t.title AS trip_title,
+                t.destination,
+                t.trip_date
+            FROM bookings b
+            JOIN trips t ON b.trip_id = t.id
+            WHERE b.user_id = %s
+            ORDER BY b.created_at DESC
+            """,
+            (user_id,),
+        )
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+
 def get_bookings_df() -> pd.DataFrame:
     conn = get_connection()
     try:
@@ -403,7 +539,6 @@ def get_bookings_df() -> pd.DataFrame:
         conn.close()
 
 
-# Session state setup
 if "user" not in st.session_state:
     st.session_state.user = None
 if "admin_authenticated" not in st.session_state:
@@ -415,7 +550,6 @@ except Exception as e:
     st.error(f"Database connection error: {e}")
     st.stop()
 
-# Sidebar: Account & Navigation
 with st.sidebar:
     st.title("✈️ Tourism System")
 
@@ -427,6 +561,7 @@ with st.sidebar:
             st.session_state.user = None
             st.rerun()
     else:
+        apply_login_background(LOGIN_BG_PATH)
         auth_tab = st.radio("Account", ["Sign In", "Create Account"], horizontal=True)
         if auth_tab == "Sign In":
             with st.form("login_form"):
@@ -464,12 +599,20 @@ with st.sidebar:
                             st.error(result)
 
     st.divider()
-    page = st.radio("Pages", ["Trips & Booking", "Admin Panel"])
+    page = st.radio("Pages", ["Trips & Booking", "My Bookings", "Admin Panel"])
 
-# Main Pages
 if page == "Trips & Booking":
-    st.title("🌍 Available Tourist Trips")
-    st.caption("Browse upcoming group trips, view photos, and book your seats.")
+    st.markdown(
+        """
+        <div class="hero-3d-stage">
+            <div class="hero-3d-badge">AIVEN MYSQL • SHA-256 • E-TICKETS</div>
+            <div class="hero-3d-title">🌍 Available Tourist Trips</div>
+            <p class="hero-3d-sub">Browse upcoming group trips, view photos, and book your seats in real time.</p>
+            <div class="hero-3d-cube"></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     if st.session_state.get("last_ticket"):
         ticket = st.session_state["last_ticket"]
@@ -531,6 +674,43 @@ if page == "Trips & Booking":
                                 st.rerun()
                             else:
                                 st.error(msg)
+
+elif page == "My Bookings":
+    st.title("🎟️ My Bookings")
+    if not st.session_state.user:
+        st.info("Please sign in from the sidebar to view your bookings and tickets.")
+    else:
+        user_bookings = get_user_bookings(st.session_state.user["id"])
+        if not user_bookings:
+            st.info("You have no bookings yet.")
+        else:
+            for b in user_bookings:
+                with st.container(border=True):
+                    c1, c2 = st.columns([3, 1])
+                    with c1:
+                        st.subheader(f"{b['trip_title']} — {b['destination']}")
+                        st.write(f"**Booking ID:** #{b['booking_id']}  |  **Date:** {b['trip_date']}")
+                        st.write(f"**Seats:** {b['seats_booked']}  |  **Total:** ${float(b['total_price']):.2f}  |  **Status:** {b['status']}")
+                    with c2:
+                        ticket_data = {
+                            "name": st.session_state.user["name"],
+                            "destination": b["destination"],
+                            "trip_title": b["trip_title"],
+                            "trip_date": str(b["trip_date"]),
+                            "seats": b["seats_booked"],
+                            "total_price": b["total_price"],
+                            "booking_id": b["booking_id"],
+                            "status": b["status"],
+                        }
+                        png_bytes = build_ticket_image(ticket_data)
+                        st.download_button(
+                            "⬇️ Ticket PNG",
+                            data=png_bytes,
+                            file_name=f"ticket_{b['booking_id']}.png",
+                            mime="image/png",
+                            key=f"dl_ticket_{b['booking_id']}",
+                            use_container_width=True,
+                        )
 
 elif page == "Admin Panel":
     st.title("🛠️ Admin Panel")
